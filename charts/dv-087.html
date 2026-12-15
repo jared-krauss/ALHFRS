@@ -1,0 +1,1206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>(function (global) {
+  "use strict";
+
+  var STYLE_ID = "alhfrs-kit-style";
+  var CARNIVAL = {
+    label: "Notting Hill Carnival",
+    month: 7,
+    weekday: 1,
+    startOffsetDays: -2,
+    endOffsetDays: 0,
+    fill: "#c2410c",
+    fillOpacity: 0.18,
+    stroke: "#c2410c",
+    labelFontSize: 11,
+    labelOffsetY: 175,
+    labelOffsetX: -3,
+    minBandPx: 6
+  };
+
+  var CSS = [
+    "html,body{max-width:100%;overflow-x:hidden}",
+    ".alhfrs-box{box-sizing:border-box;width:100%;max-width:100%;min-width:0;overflow-x:hidden}",
+    ".alhfrs-box *{box-sizing:border-box;max-width:100%}",
+    ".alhfrs-box svg,.alhfrs-box canvas,.alhfrs-box img{max-width:100%;height:auto}",
+    ".alhfrs-box[data-bp='sm']{font-size:14px;padding:8px}",
+    ".alhfrs-box[data-bp='md']{font-size:15px;padding:12px}",
+    ".alhfrs-box[data-bp='lg']{font-size:16px;padding:16px}",
+    ".alhfrs-badge{font:12px/1.4 system-ui,sans-serif;opacity:.75;margin:4px 0;overflow-wrap:anywhere}",
+    ".alhfrs-key{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 16px;margin:6px 0;padding:0;list-style:none;font:13px/1.3 system-ui,sans-serif}",
+    ".alhfrs-key li{display:flex;align-items:flex-start;gap:6px;min-width:0;overflow-wrap:anywhere}",
+    ".alhfrs-key i{flex:0 0 auto;width:12px;height:12px;margin-top:2px;border-radius:2px}",
+    ".alhfrs-tip{position:fixed;left:0;top:0;z-index:99999;pointer-events:none;max-width:min(320px,calc(100vw - 16px))}"
+  ].join("");
+
+  var BASE_STYLE_ID = "alhfrs-kit-base-style";
+  var BASE_CSS = "div,section,main,article,aside,header,footer,nav,form{min-width:0}svg,canvas,img,select,input,textarea{max-width:100%}select{min-width:0}";
+
+
+
+
+  function ensureBaseStyle() {
+    if (document.getElementById(BASE_STYLE_ID)) return;
+    var s = document.createElement("style");
+    s.id = BASE_STYLE_ID;
+    s.textContent = BASE_CSS;
+    (document.head || document.documentElement).appendChild(s);
+  }
+
+
+
+
+  function ensureStyle() {
+    if (document.getElementById(STYLE_ID)) return;
+    var s = document.createElement("style");
+    s.id = STYLE_ID;
+    s.textContent = CSS;
+    (document.head || document.documentElement).appendChild(s);
+  }
+
+
+
+
+
+
+
+
+
+
+
+  function placeTooltip(el, pointerX, pointerY) {
+    ensureStyle();
+    el.classList.add("alhfrs-tip");
+    el.style.position = "fixed";
+    el.style.pointerEvents = "none";
+    var gap = 14, margin = 8;
+    var vw = document.documentElement.clientWidth || global.innerWidth;
+    var vh = document.documentElement.clientHeight || global.innerHeight;
+    var r = el.getBoundingClientRect();
+    var w = r.width, h = r.height;
+    var left = pointerX + gap;
+    if (left + w > vw - margin) left = pointerX - gap - w;
+    if (left < margin) left = Math.max(margin, Math.min(pointerX + gap, vw - margin - w));
+    var top = pointerY + gap;
+    if (top + h > vh - margin) top = pointerY - gap - h;
+    if (top < margin) top = Math.max(margin, vh - margin - h);
+    var overlapsX = pointerX >= left && pointerX <= left + w;
+    var overlapsY = pointerY >= top && pointerY <= top + h;
+    if (overlapsX && overlapsY) {
+      var above = pointerY - gap - h;
+      var below = pointerY + gap;
+      top = above >= margin ? above : Math.min(below, Math.max(margin, vh - margin - h));
+    }
+    el.style.left = left + "px";
+    el.style.top = top + "px";
+    return { left: left, top: top };
+  }
+
+
+
+
+
+
+
+
+
+  function nearestRecord(points, x, y, radiusPx) {
+    var best = null, bestD = (radiusPx || 16) * (radiusPx || 16);
+    for (var i = 0; i < points.length; i++) {
+      var p = points[i];
+      if (p == null || !isFinite(p.x) || !isFinite(p.y)) continue;
+      var dx = p.x - x, dy = p.y - y, d = dx * dx + dy * dy;
+      if (d <= bestD) { bestD = d; best = p; }
+    }
+    return best;
+  }
+
+
+
+
+
+
+
+
+
+  function cutoffBadge(container, isoDate, usedN, totalN) {
+    ensureStyle();
+    var old = container.querySelector(".alhfrs-badge");
+    if (old) old.remove();
+    var b = document.createElement("div");
+    b.className = "alhfrs-badge";
+    b.textContent = "Data up to " + isoDate + "; shows " + usedN + " of " + totalN + " records";
+    container.appendChild(b);
+    return b;
+  }
+
+
+
+
+
+
+
+
+  function responsiveBox(container, onChange) {
+    ensureStyle();
+    if (!document.querySelector("meta[name=viewport]")) {
+      var m = document.createElement("meta");
+      m.name = "viewport";
+      m.content = "width=device-width, initial-scale=1";
+      document.head.appendChild(m);
+    }
+    container.classList.add("alhfrs-box");
+    var state = { bp: "lg", w: 0 };
+    function apply() {
+      var w = container.clientWidth || document.documentElement.clientWidth;
+      var bp = w < 768 ? "sm" : (w < 1280 ? "md" : "lg");
+      var changed = bp !== state.bp || Math.abs(w - state.w) > 0;
+      state.bp = bp; state.w = w;
+      container.setAttribute("data-bp", bp);
+      if (changed && onChange) onChange(bp, w);
+    }
+    if (global.ResizeObserver) new ResizeObserver(apply).observe(container);
+    else global.addEventListener("resize", apply);
+    apply();
+    return { breakpoint: function () { return state.bp; }, width: function () { return state.w; } };
+  }
+
+
+
+
+
+
+  function keyBox(items) {
+    ensureStyle();
+    var ul = document.createElement("ul");
+    ul.className = "alhfrs-key";
+    items.forEach(function (it) {
+      var li = document.createElement("li");
+      var sw = document.createElement("i");
+      sw.style.background = it.color;
+      var t = document.createElement("span");
+      t.textContent = it.label;
+      li.appendChild(sw);
+      li.appendChild(t);
+      ul.appendChild(li);
+    });
+    return ul;
+  }
+
+
+
+
+
+
+  function augustBankHoliday(year) {
+    var d = new Date(Date.UTC(year, CARNIVAL.month + 1, 0));
+    var back = (d.getUTCDay() - CARNIVAL.weekday + 7) % 7;
+    d.setUTCDate(d.getUTCDate() - back);
+    return d;
+  }
+
+
+
+
+
+
+
+
+  function carnivalWeekends(dates) {
+    var iso = [], years = {};
+    (dates || []).forEach(function (d) {
+      var v = typeof d === "string" ? d : (d && d.date_start);
+      if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}/.test(v)) return;
+      v = v.slice(0, 10);
+      iso.push(v);
+      years[v.slice(0, 4)] = true;
+    });
+    var out = [];
+    Object.keys(years).sort().forEach(function (y) {
+      var bh = augustBankHoliday(+y);
+      var s = new Date(bh.getTime() + CARNIVAL.startOffsetDays * 864e5).toISOString().slice(0, 10);
+      var e = new Date(bh.getTime() + CARNIVAL.endOffsetDays * 864e5).toISOString().slice(0, 10);
+      var n = iso.filter(function (v) { return v >= s && v <= e; }).length;
+      if (n) out.push({ year: +y, start: s, end: e, count: n, label: CARNIVAL.label });
+    });
+    return out;
+  }
+
+
+
+
+
+
+
+
+
+
+  function markCarnival(svg, xScale, yTop, yBottom, dates) {
+    var ns = "http://www.w3.org/2000/svg";
+    var weekends = carnivalWeekends(dates);
+    var old = svg.querySelectorAll(".alhfrs-carnival");
+    for (var i = 0; i < old.length; i++) old[i].remove();
+    weekends.forEach(function (w) {
+      var a = w.start.split("-"), b = w.end.split("-");
+      var x0 = xScale(new Date(+a[0], +a[1] - 1, +a[2]));
+      var x1 = xScale(new Date(+b[0], +b[1] - 1, +b[2] + 1));
+      var width = Math.max(CARNIVAL.minBandPx, x1 - x0);
+      var g = document.createElementNS(ns, "g");
+      g.setAttribute("class", "alhfrs-carnival");
+      var r = document.createElementNS(ns, "rect");
+      r.setAttribute("x", x0);
+      r.setAttribute("y", yTop);
+      r.setAttribute("width", width);
+      r.setAttribute("height", Math.max(0, yBottom - yTop));
+      r.setAttribute("fill", CARNIVAL.fill);
+      r.setAttribute("fill-opacity", CARNIVAL.fillOpacity);
+      r.setAttribute("stroke", CARNIVAL.stroke);
+      r.setAttribute("pointer-events", "none");
+      var title = document.createElementNS(ns, "title");
+      title.textContent = w.label + " " + w.year + " (" + w.start + " to " + w.end + "): " + w.count + " deployment" + (w.count === 1 ? "" : "s");
+      r.appendChild(title);
+      var t = document.createElementNS(ns, "text");
+      t.setAttribute("x", x0 + CARNIVAL.labelOffsetX);
+      t.setAttribute("y", yTop + CARNIVAL.labelOffsetY);
+      t.setAttribute("transform", "rotate(-90 " + (x0 + CARNIVAL.labelOffsetX) + " " + (yTop + CARNIVAL.labelOffsetY) + ")");
+      t.setAttribute("text-anchor", "start");
+      t.setAttribute("font-size", CARNIVAL.labelFontSize);
+      t.setAttribute("fill", CARNIVAL.stroke);
+      t.setAttribute("pointer-events", "none");
+      t.textContent = w.label + " " + w.year;
+      g.appendChild(r);
+      g.appendChild(t);
+      svg.appendChild(g);
+    });
+    return weekends;
+  }
+
+  ensureBaseStyle();
+
+  global.ALHFRS_KIT = {
+    carnivalWeekends: carnivalWeekends,
+    markCarnival: markCarnival,
+    placeTooltip: placeTooltip,
+    nearestRecord: nearestRecord,
+    cutoffBadge: cutoffBadge,
+    responsiveBox: responsiveBox,
+    keyBox: keyBox
+  };
+})(window);
+</script>
+<script src="alhfrs-data.js"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>The London Biometric Geographic Exposure Cartography</title>
+  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+  <style>
+     
+    .booth-wrapper {
+      background-color: #f4efe4;
+      color: #1c1a17;
+      font-family: "Georgia", "Times New Roman", serif;
+      padding: 24px;
+      border: 2px solid #2b2723;
+      box-sizing: border-box;
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    
+    .booth-header {
+      text-align: center;
+      border-top: 2px solid #2b2723;
+      border-bottom: 2px solid #2b2723;
+      padding: 14px 10px;
+      margin-bottom: 16px;
+      background-color: #eee7d7;
+    }
+
+    .booth-header h2 {
+      margin: 0 0 4px 0;
+      font-size: 22px;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      font-weight: bold;
+      color: #1a1815;
+    }
+
+    .booth-header .subtitle {
+      font-style: italic;
+      font-size: 13px;
+      color: #4a453f;
+      margin: 0;
+    }
+
+     
+    .booth-summary-panel {
+      background-color: #eee7d7;
+      border: 1px solid #3a3530;
+      padding: 10px 14px;
+      margin-bottom: 16px;
+      font-size: 12px;
+      line-height: 1.5;
+      color: #1c1a17;
+    }
+
+    .summary-title {
+      font-weight: bold;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      font-size: 12px;
+      margin-bottom: 6px;
+      border-bottom: 1px dashed #7a7263;
+      padding-bottom: 4px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .summary-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 6px;
+    }
+
+    .stat-box {
+      flex: 1 1 140px;
+      background-color: #f7f4eb;
+      border: 1px solid #b8b0a0;
+      padding: 6px 8px;
+      box-sizing: border-box;
+    }
+
+    .stat-box .val {
+      font-size: 15px;
+      font-weight: bold;
+      font-family: monospace;
+      color: #1a1815;
+    }
+
+    .stat-box .lbl {
+      font-size: 10.5px;
+      color: #554f47;
+      line-height: 1.2;
+      margin-top: 2px;
+    }
+
+    .booth-layout {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+    }
+
+    .booth-map-pane {
+      flex: 1 1 620px;
+      min-width: 0;
+      background-color: #f9f6ef;
+      border: 1px solid #3a3530;
+      padding: 14px;
+      position: relative;
+    }
+
+    .booth-ledger-pane {
+      flex: 1 1 300px;
+      min-width: 0;
+      background-color: #f0e9dc;
+      border: 1px solid #3a3530;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .pane-title {
+      font-size: 13px;
+      font-weight: bold;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      border-bottom: 1px solid #2b2723;
+      padding-bottom: 6px;
+      margin-top: 0;
+      margin-bottom: 12px;
+      color: #2b2723;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .booth-legend-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 8px;
+      margin-top: 12px;
+      padding: 10px;
+      background-color: #ece5d5;
+      border: 1px solid #a8a090;
+    }
+
+     
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      cursor: pointer;
+      user-select: none;
+      padding: 6px 8px;
+      min-height: 40px;
+      box-sizing: border-box;
+      border: 1px solid transparent;
+    }
+
+    .legend-item:hover, .legend-item.active {
+      background-color: #e2d9c5;
+      border-color: #7a7263;
+    }
+
+    .legend-swatch {
+      width: 14px;
+      height: 14px;
+      border: 1px solid #2b2723;
+      flex-shrink: 0;
+    }
+
+    .ledger-list {
+      flex: 1;
+      overflow-y: auto;
+      max-height: 520px;
+      border: 1px solid #bbb3a3;
+      background-color: #f7f4eb;
+    }
+
+     
+    .ledger-row {
+      padding: 8px 10px;
+      min-height: 40px;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      border-bottom: 1px dashed #c4bcae;
+      font-size: 12px;
+      cursor: pointer;
+      transition: background-color 0.15s ease;
+    }
+
+    .ledger-row:hover {
+      background-color: #e8dfcd;
+    }
+
+    .ledger-row.selected {
+      background-color: #dfd4be;
+      font-weight: bold;
+    }
+
+    .ledger-row-title {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 3px;
+    }
+
+    .ledger-row-name {
+      font-weight: bold;
+      color: #1a1815;
+    }
+
+    .ledger-row-count {
+      font-family: monospace;
+      font-size: 11px;
+      background-color: #2b2723;
+      color: #f4efe4;
+      padding: 1px 5px;
+      border-radius: 2px;
+    }
+
+    .ledger-row-meta {
+      font-size: 10.5px;
+      color: #554f47;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .booth-tooltip {
+      position: absolute;
+      background-color: #fbf9f3;
+      border: 1px solid #2b2723;
+      padding: 10px 12px;
+      font-size: 11px;
+      color: #1c1a17;
+      pointer-events: none;
+      box-shadow: 2px 2px 0px rgba(0,0,0,0.15);
+      z-index: 100;
+      display: none;
+      max-width: 280px;
+      line-height: 1.45;
+    }
+
+    .booth-caption {
+      margin-top: 18px;
+      padding-top: 10px;
+      border-top: 1px solid #2b2723;
+      font-size: 12px;
+      line-height: 1.45;
+      color: #2c2824;
+      font-style: italic;
+    }
+
+     
+    .ward-polygon {
+      stroke: #736c61;
+      stroke-width: 0.4px;
+      transition: opacity 0.2s;
+    }
+
+    .borough-boundary {
+      fill: none;
+      stroke: #2b2723;
+      stroke-width: 1.2px;
+      pointer-events: none;
+    }
+
+    .deploy-marker {
+      stroke: #1c1a17;
+      stroke-width: 0.75px;
+      cursor: pointer;
+      transition: r 0.2s ease, fill-opacity 0.2s ease;
+    }
+
+    .deploy-marker:hover {
+      stroke: #000;
+      stroke-width: 1.8px;
+    }
+
+     
+    .reset-btn {
+      font-family: "Georgia", serif;
+      font-size: 11px;
+      background: #e5decb;
+      border: 1px solid #2b2723;
+      padding: 6px 12px;
+      min-height: 40px;
+      box-sizing: border-box;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      text-transform: uppercase;
+    }
+
+    .reset-btn:hover {
+      background: #d4caa8;
+    }
+  </style>
+</head>
+<body>
+
+<div class="booth-wrapper">
+  <div class="booth-header">
+    <h2>Map Descriptive of London Facial Recognition Exposure</h2>
+    <div class="subtitle">A Ward-Level Survey & Location Concentration Matrix of Biometric Surveillance Operations (2020–2026)</div>
+  </div>
+
+  
+  <div id="booth-summary-panel" class="booth-summary-panel"></div>
+
+  <div class="booth-layout">
+    
+    <div class="booth-map-pane">
+      <div class="pane-title">
+        <span>London Ward Exposure Map</span>
+        <button class="reset-btn" id="reset-view-btn">Reset Filter</button>
+      </div>
+
+      <div id="booth-map-svg-container" style="width: 100%; height: 480px; position: relative;">
+        <svg id="booth-map-svg" width="100%" height="100%"></svg>
+        <div id="booth-tooltip" class="booth-tooltip"></div>
+      </div>
+
+      
+      <div class="booth-legend-grid" id="booth-legend"></div>
+    </div>
+
+    
+    <div class="booth-ledger-pane">
+      <div class="pane-title">
+        <span>Location Recurrence Ledger</span>
+        <span id="ledger-count-label" style="font-weight: normal; font-size: 11px;">0 Sites</span>
+      </div>
+      <div class="ledger-list" id="ledger-list"></div>
+    </div>
+  </div>
+
+  
+  <div class="booth-caption" id="booth-caption-text">
+    <strong>The London Biometric Geographic Exposure Cartography and Location Concentration Matrix:</strong> This survey classifies London wards by live facial recognition intensity based on 583 recorded deployments (556 Metropolitan Police, 22 British Transport Police, and 5 private retail installations) out of 606 total records in window.ALHFRS_DATA, excluding 14 South Wales Police trial records, 5 retrospective incident files, and 4 regulatory enforcement actions.
+  </div>
+</div>
+
+<script>
+(function() {
+
+  const BOOTH_CLASSES = {
+    class1: { label: "High Recurrence Hotspot (5+ ops)", color: "#1e1c19", text: "#ffffff" },
+    class2: { label: "Repeated Scrutiny Zone (3–4 ops)", color: "#8a241c", text: "#ffffff" },
+    class3: { label: "Moderate Exposure (2 ops)",      color: "#b85c28", text: "#ffffff" },
+    class4: { label: "Single Scrutiny Site (1 op)",     color: "#4a6378", text: "#ffffff" },
+    class5: { label: "Private Retail FR (Facewatch)",  color: "#6b436c", text: "#ffffff" },
+    class6: { label: "Unexposed / No Record",          color: "#eee7d7", text: "#2b2723" }
+  };
+
+  let selectedClass = null;
+  let selectedCluster = null;
+
+  function initSurvey() {
+    if (!window.ALHFRS_DATA || !window.ALHFRS_LAYERS || !window.ALHFRS_LAYERS['london-boroughs.geojson'] || !window.ALHFRS_LAYERS['london-wards.geojson']) {
+      setTimeout(initSurvey, 100);
+      return;
+    }
+
+    const metData = window.ALHFRS_DATA["met-police-lfr.json"] || [];
+    const btpData = window.ALHFRS_DATA["btp-lfr.json"] || [];
+    const privData = window.ALHFRS_DATA["private-operators.json"] || [];
+
+
+    const londonDeployments = [...metData, ...btpData, ...privData].filter(d => d.lat && d.lon);
+
+    const wardsGeo = window.ALHFRS_LAYERS['london-wards.geojson'];
+    const boroughsGeo = window.ALHFRS_LAYERS['london-boroughs.geojson'];
+
+
+
+    const wardStats = {};
+    const locationClusters = {};
+
+    londonDeployments.forEach(d => {
+      let matchedWardCode = d.ward_code;
+      const hasF = typeof d.outcome_faces_scanned === 'number' && !isNaN(d.outcome_faces_scanned);
+      const hasA = typeof d.outcome_arrests === 'number' && !isNaN(d.outcome_arrests);
+      const isNullRec = (!hasF) || (!hasA);
+
+
+      const clusterKey = d.location_cluster_id || d.location_name || `${d.lat.toFixed(3)},${d.lon.toFixed(3)}`;
+      if (!locationClusters[clusterKey]) {
+        locationClusters[clusterKey] = {
+          id: clusterKey,
+          name: d.location_name || "Unspecified Location",
+          borough: d.borough || "London",
+          count: 0,
+          faces: 0,
+          hasFacesCount: 0,
+          nullFacesCount: 0,
+          arrests: 0,
+          hasArrestsCount: 0,
+          nullArrestsCount: 0,
+          nullRecordsCount: 0,
+          lat: d.lat,
+          lon: d.lon,
+          operator: d.operator || "Unknown Operator",
+          deployments: []
+        };
+      }
+      const lc = locationClusters[clusterKey];
+      lc.count += 1;
+      if (hasF) {
+        lc.faces += d.outcome_faces_scanned;
+        lc.hasFacesCount += 1;
+      } else {
+        lc.nullFacesCount += 1;
+      }
+      if (hasA) {
+        lc.arrests += d.outcome_arrests;
+        lc.hasArrestsCount += 1;
+      } else {
+        lc.nullArrestsCount += 1;
+      }
+      if (isNullRec) {
+        lc.nullRecordsCount += 1;
+      }
+      lc.deployments.push(d);
+
+
+      if (!matchedWardCode) {
+        const pt = [d.lon, d.lat];
+        for (let feat of wardsGeo.features) {
+          if (d3.geoContains(feat, pt)) {
+            matchedWardCode = feat.properties.code;
+            break;
+          }
+        }
+      }
+
+      if (matchedWardCode) {
+        if (!wardStats[matchedWardCode]) {
+          wardStats[matchedWardCode] = {
+            count: 0,
+            faces: 0,
+            hasFacesCount: 0,
+            nullFacesCount: 0,
+            arrests: 0,
+            hasArrestsCount: 0,
+            nullArrestsCount: 0,
+            nullRecordsCount: 0,
+            hasPrivate: false,
+            deployments: []
+          };
+        }
+        const ws = wardStats[matchedWardCode];
+        ws.count += 1;
+        if (d.operator_type === 'retail') ws.hasPrivate = true;
+        if (hasF) {
+          ws.faces += d.outcome_faces_scanned;
+          ws.hasFacesCount += 1;
+        } else {
+          ws.nullFacesCount += 1;
+        }
+        if (hasA) {
+          ws.arrests += d.outcome_arrests;
+          ws.hasArrestsCount += 1;
+        } else {
+          ws.nullArrestsCount += 1;
+        }
+        if (isNullRec) {
+          ws.nullRecordsCount += 1;
+        }
+        ws.deployments.push(d);
+      }
+    });
+
+
+    function getWardClassKey(code) {
+      const stat = wardStats[code];
+      if (!stat || stat.count === 0) return "class6";
+      if (stat.hasPrivate && stat.count === 1) return "class5";
+      if (stat.count >= 5) return "class1";
+      if (stat.count >= 3) return "class2";
+      if (stat.count === 2) return "class3";
+      return "class4";
+    }
+
+
+    const container = document.getElementById("booth-map-svg-container");
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+    const svg = d3.select("#booth-map-svg");
+    svg.selectAll("*").remove();
+
+
+    const mapGroup = svg.append("g").attr("class", "map-root-group");
+
+    const zoom = d3.zoom()
+      .scaleExtent([0.8, 8])
+      .on("zoom", (event) => {
+        mapGroup.attr("transform", event.transform);
+      });
+
+    svg.call(zoom);
+
+
+    const projection = d3.geoMercator().fitSize([width, height], boroughsGeo);
+    const pathGenerator = d3.geoPath().projection(projection);
+
+
+    const wardsGroup = mapGroup.append("g").attr("class", "wards-layer");
+
+    wardsGroup.selectAll("path")
+      .data(wardsGeo.features)
+      .enter()
+      .append("path")
+      .attr("class", "ward-polygon")
+      .attr("d", pathGenerator)
+      .attr("fill", d => {
+        const key = getWardClassKey(d.properties.code);
+        return BOOTH_CLASSES[key].color;
+      })
+      .attr("data-class", d => getWardClassKey(d.properties.code))
+      .attr("data-code", d => d.properties.code)
+      .on("mouseover", function(e, d) {
+        const code = d.properties.code;
+        const stat = wardStats[code];
+        const name = d.properties.name || "Ward";
+        const tooltip = d3.select("#booth-tooltip");
+
+        let html = `<strong>${name}</strong> (${code})<br/>`;
+        if (stat) {
+          const facesStr = stat.hasFacesCount > 0 ? stat.faces.toLocaleString() : "Not published";
+          const arrestsStr = stat.hasArrestsCount > 0 ? stat.arrests.toLocaleString() : "Not published";
+          const ratioStr = (stat.hasFacesCount > 0 && stat.hasArrestsCount > 0 && stat.faces > 0)
+            ? ((stat.arrests / stat.faces) * 100).toFixed(4) + "%"
+            : "N/A";
+
+          html += `Deployments (ops): <strong>${stat.count}</strong> (single-day police/retail LFR operations)<br/>`;
+          html += `Est. Faces Scanned: <strong>${facesStr}</strong> (automated camera scans)<br/>`;
+          html += `Recorded Arrests: <strong>${arrestsStr}</strong><br/>`;
+          html += `Arrest-to-Scan Ratio: <strong>${ratioStr}</strong><br/>`;
+          if (stat.nullRecordsCount > 0) {
+            html += `<span style="color:#8a241c; font-style:italic;">Missing/Unpublished Data: ${stat.nullRecordsCount} records</span>`;
+          }
+        } else {
+          html += `<em>No recorded LFR deployments</em>`;
+        }
+
+        tooltip.style("display", "block")
+          .html(html)
+          .style("left", (e.offsetX + 12) + "px")
+          .style("top", (e.offsetY - 10) + "px");
+
+        d3.select(this).style("stroke-width", "1.5px").style("stroke", "#1c1a17");
+      })
+      .on("mouseout", function() {
+        d3.select("#booth-tooltip").style("display", "none");
+        d3.select(this).style("stroke-width", "0.4px").style("stroke", "#736c61");
+      });
+
+
+    mapGroup.append("g")
+      .selectAll("path")
+      .data(boroughsGeo.features)
+      .enter()
+      .append("path")
+      .attr("class", "borough-boundary")
+      .attr("d", pathGenerator);
+
+
+    mapGroup.append("g")
+      .attr("class", "borough-labels-layer")
+      .selectAll("text")
+      .data(boroughsGeo.features)
+      .enter()
+      .append("text")
+      .attr("x", d => pathGenerator.centroid(d)[0])
+      .attr("y", d => pathGenerator.centroid(d)[1])
+      .attr("text-anchor", "middle")
+      .attr("dy", "0.35em")
+      .style("font-size", "8.5px")
+      .style("font-family", "Georgia, serif")
+      .style("font-style", "italic")
+      .style("fill", "#2b2723")
+      .style("pointer-events", "none")
+      .style("text-shadow", "1px 1px 1px #f9f6ef, -1px -1px 1px #f9f6ef")
+      .text(d => d.properties.name);
+
+
+    const scaleBarGroup = svg.append("g")
+      .attr("class", "spatial-scale-bar")
+      .attr("transform", `translate(16, ${height - 22})`);
+
+    const centerPt = projection.invert([width / 2, height / 2]);
+    const scaleLonSpan = 5 / (111.32 * Math.cos(centerPt[1] * Math.PI / 180));
+    const px1 = projection(centerPt)[0];
+    const px2 = projection([centerPt[0] + scaleLonSpan, centerPt[1]])[0];
+    const scalePx = Math.abs(px2 - px1);
+
+    scaleBarGroup.append("line")
+      .attr("x1", 0).attr("y1", 0)
+      .attr("x2", scalePx).attr("y2", 0)
+      .attr("stroke", "#2b2723").attr("stroke-width", "2px");
+
+    scaleBarGroup.append("line")
+      .attr("x1", 0).attr("y1", -4)
+      .attr("x2", 0).attr("y2", 4)
+      .attr("stroke", "#2b2723").attr("stroke-width", "1.5px");
+
+    scaleBarGroup.append("line")
+      .attr("x1", scalePx).attr("y1", -4)
+      .attr("x2", scalePx).attr("y2", 4)
+      .attr("stroke", "#2b2723").attr("stroke-width", "1.5px");
+
+    scaleBarGroup.append("text")
+      .attr("x", scalePx / 2)
+      .attr("y", -6)
+      .attr("text-anchor", "middle")
+      .style("font-size", "10px")
+      .style("font-family", "Georgia, serif")
+      .style("fill", "#2b2723")
+      .text("5 km");
+
+
+    const pointsGroup = mapGroup.append("g").attr("class", "points-layer");
+
+
+    const clusterList = Object.values(locationClusters).sort((a, b) => b.count - a.count);
+
+    const markers = pointsGroup.selectAll("circle")
+      .data(clusterList)
+      .enter()
+      .append("circle")
+      .attr("class", "deploy-marker")
+      .attr("cx", d => projection([d.lon, d.lat])[0])
+      .attr("cy", d => projection([d.lon, d.lat])[1])
+      .attr("r", d => Math.max(3.5, Math.min(10, 3 + Math.sqrt(d.count) * 1.8)))
+      .attr("fill", d => {
+        if (d.operator.includes("Facewatch") || d.operator.includes("Sainsbury")) return BOOTH_CLASSES.class5.color;
+        if (d.count >= 5) return BOOTH_CLASSES.class1.color;
+        if (d.count >= 3) return BOOTH_CLASSES.class2.color;
+        if (d.count === 2) return BOOTH_CLASSES.class3.color;
+        return BOOTH_CLASSES.class4.color;
+      })
+      .attr("fill-opacity", 0.85)
+      .on("mouseover", function(e, d) {
+        const tooltip = d3.select("#booth-tooltip");
+        const facesStr = d.hasFacesCount > 0 ? d.faces.toLocaleString() : "Not published";
+        const arrestsStr = d.hasArrestsCount > 0 ? d.arrests.toLocaleString() : "Not published";
+        const ratioStr = (d.hasFacesCount > 0 && d.hasArrestsCount > 0 && d.faces > 0)
+          ? ((d.arrests / d.faces) * 100).toFixed(4) + "%"
+          : "N/A";
+
+        let html = `<strong>${d.name}</strong><br/>` +
+                   `Borough: ${d.borough}<br/>` +
+                   `Operator: ${d.operator}<br/>` +
+                   `Operations (ops): <strong>${d.count}</strong> (single-day LFR operations)<br/>` +
+                   `Est. Faces Scanned: <strong>${facesStr}</strong> (automated camera scans)<br/>` +
+                   `Recorded Arrests: <strong>${arrestsStr}</strong><br/>` +
+                   `Arrest Ratio: <strong>${ratioStr}</strong>`;
+        if (d.nullRecordsCount > 0) {
+          html += `<br/><span style="color:#8a241c; font-style:italic;">Missing/Unpublished Data: ${d.nullRecordsCount} records</span>`;
+        }
+
+        tooltip.style("display", "block")
+          .html(html)
+          .style("left", (e.offsetX + 12) + "px")
+          .style("top", (e.offsetY - 10) + "px");
+      })
+      .on("mouseout", function() {
+        d3.select("#booth-tooltip").style("display", "none");
+      })
+      .on("click", function(e, d) {
+        highlightCluster(d.id);
+      });
+
+
+    const legendContainer = d3.select("#booth-legend");
+    legendContainer.selectAll("*").remove();
+
+    Object.keys(BOOTH_CLASSES).forEach(key => {
+      const cls = BOOTH_CLASSES[key];
+      const item = legendContainer.append("div")
+        .attr("class", "legend-item")
+        .attr("id", `legend-${key}`)
+        .on("click", () => toggleClassFilter(key));
+
+      item.append("div")
+        .attr("class", "legend-swatch")
+        .style("background-color", cls.color);
+
+      item.append("span").text(cls.label);
+    });
+
+
+    const ledgerList = d3.select("#ledger-list");
+    ledgerList.selectAll("*").remove();
+    d3.select("#ledger-count-label").text(`${clusterList.length} Sites`);
+
+    clusterList.forEach(item => {
+      const row = ledgerList.append("div")
+        .attr("class", "ledger-row")
+        .attr("id", `ledger-row-${item.id.replace(/[^a-zA-Z0-9]/g, '-')}`)
+        .on("click", () => highlightCluster(item.id));
+
+      const facesText = item.hasFacesCount > 0 ? item.faces.toLocaleString() + ' faces' : 'Not published';
+      const ratioText = (item.hasFacesCount > 0 && item.hasArrestsCount > 0 && item.faces > 0)
+        ? ` (${((item.arrests / item.faces) * 100).toFixed(3)}% arrest ratio)`
+        : '';
+
+      row.append("div")
+        .attr("class", "ledger-row-title")
+        .html(`<span class="ledger-row-name">${item.name}</span><span class="ledger-row-count">${item.count} ops</span>`);
+
+      row.append("div")
+        .attr("class", "ledger-row-meta")
+        .html(`<span>${item.borough} (${item.operator})</span><span>${facesText}${ratioText}</span>`);
+    });
+
+
+    function updateSummary() {
+      let activeRecords = londonDeployments;
+      let titleText = "All London LFR Deployments";
+
+      if (selectedCluster) {
+        const cl = locationClusters[selectedCluster];
+        activeRecords = londonDeployments.filter(d => {
+          const k = d.location_cluster_id || d.location_name || `${d.lat.toFixed(3)},${d.lon.toFixed(3)}`;
+          return k === selectedCluster;
+        });
+        titleText = `Site Focus: ${cl ? cl.name : selectedCluster}`;
+      } else if (selectedClass) {
+        activeRecords = londonDeployments.filter(d => {
+          let mClass = "class4";
+          if (d.operator_type === 'retail' || d.operator.includes("Facewatch") || d.operator.includes("Sainsbury")) {
+            mClass = "class5";
+          } else {
+            let code = d.ward_code;
+            if (!code) {
+              const pt = [d.lon, d.lat];
+              for (let feat of wardsGeo.features) {
+                if (d3.geoContains(feat, pt)) {
+                  code = feat.properties.code;
+                  break;
+                }
+              }
+            }
+            if (code && wardStats[code]) {
+              mClass = getWardClassKey(code);
+            } else {
+              const k = d.location_cluster_id || d.location_name || `${d.lat.toFixed(3)},${d.lon.toFixed(3)}`;
+              const cl = locationClusters[k];
+              if (cl) {
+                if (cl.count >= 5) mClass = "class1";
+                else if (cl.count >= 3) mClass = "class2";
+                else if (cl.count === 2) mClass = "class3";
+                else mClass = "class4";
+              }
+            }
+          }
+          return mClass === selectedClass;
+        });
+        titleText = `Category Focus: ${BOOTH_CLASSES[selectedClass].label}`;
+      }
+
+      let totalOps = activeRecords.length;
+      let totalFaces = 0;
+      let totalArrests = 0;
+      let recordsWithFaces = 0;
+      let recordsWithArrests = 0;
+      let nullRecordsCount = 0;
+
+      activeRecords.forEach(d => {
+        const hasF = typeof d.outcome_faces_scanned === 'number' && !isNaN(d.outcome_faces_scanned);
+        const hasA = typeof d.outcome_arrests === 'number' && !isNaN(d.outcome_arrests);
+
+        if (hasF) {
+          totalFaces += d.outcome_faces_scanned;
+          recordsWithFaces++;
+        }
+        if (hasA) {
+          totalArrests += d.outcome_arrests;
+          recordsWithArrests++;
+        }
+        if (!hasF || !hasA) {
+          nullRecordsCount++;
+        }
+      });
+
+      const ratioPct = (recordsWithFaces > 0 && totalFaces > 0 && recordsWithArrests > 0)
+        ? ((totalArrests / totalFaces) * 100).toFixed(4) + "%"
+        : (recordsWithFaces === 0 ? "Not published" : "0.0000%");
+
+      const summaryContainer = d3.select("#booth-summary-panel");
+      summaryContainer.html(`
+        <div class="summary-title">
+          <span>Analytical Summary Matrix — ${titleText}</span>
+          <span>${totalOps} Deployment Records Filtered</span>
+        </div>
+        <div class="summary-stats">
+          <div class="stat-box">
+            <div class="val">${totalOps}</div>
+            <div class="lbl">Operations ("ops" = single-day LFR deployments)</div>
+          </div>
+          <div class="stat-box">
+            <div class="val">${recordsWithFaces > 0 ? totalFaces.toLocaleString() : 'Not published'}</div>
+            <div class="lbl">Est. Scanned Faces (automated camera scans)</div>
+          </div>
+          <div class="stat-box">
+            <div class="val">${recordsWithArrests > 0 ? totalArrests.toLocaleString() : 'Not published'}</div>
+            <div class="lbl">Recorded Arrests</div>
+          </div>
+          <div class="stat-box">
+            <div class="val">${ratioPct}</div>
+            <div class="lbl">Arrest-to-Scan Ratio ((Arrests / Faces) × 100)</div>
+          </div>
+          <div class="stat-box">
+            <div class="val">${nullRecordsCount}</div>
+            <div class="lbl">Missing / Unpublished Outcome Records</div>
+          </div>
+        </div>
+      `);
+    }
+
+
+    function toggleClassFilter(classKey) {
+      if (selectedClass === classKey) {
+        selectedClass = null;
+      } else {
+        selectedClass = classKey;
+      }
+      selectedCluster = null;
+      applyFilters();
+    }
+
+    function highlightCluster(clusterId) {
+      if (selectedCluster === clusterId) {
+        selectedCluster = null;
+      } else {
+        selectedCluster = clusterId;
+      }
+      selectedClass = null;
+      applyFilters();
+    }
+
+    function applyFilters() {
+
+      d3.selectAll(".legend-item").classed("active", false);
+      if (selectedClass) {
+        d3.select(`#legend-${selectedClass}`).classed("active", true);
+      }
+
+
+      wardsGroup.selectAll(".ward-polygon")
+        .style("opacity", d => {
+          if (!selectedClass) return 1;
+          const k = getWardClassKey(d.properties.code);
+          return k === selectedClass ? 1 : 0.15;
+        });
+
+
+      markers
+        .style("opacity", d => {
+          if (selectedCluster) {
+            return d.id === selectedCluster ? 1 : 0.1;
+          }
+          if (selectedClass) {
+            let mClass = "class4";
+            if (d.operator.includes("Facewatch") || d.operator.includes("Sainsbury")) mClass = "class5";
+            else if (d.count >= 5) mClass = "class1";
+            else if (d.count >= 3) mClass = "class2";
+            else if (d.count === 2) mClass = "class3";
+            return mClass === selectedClass ? 1 : 0.1;
+          }
+          return 0.85;
+        })
+        .attr("r", d => {
+          if (selectedCluster && d.id === selectedCluster) return 12;
+          return Math.max(3.5, Math.min(10, 3 + Math.sqrt(d.count) * 1.8));
+        });
+
+
+      d3.selectAll(".ledger-row").classed("selected", false);
+      if (selectedCluster) {
+        const targetId = `ledger-row-${selectedCluster.replace(/[^a-zA-Z0-9]/g, '-')}`;
+        const el = document.getElementById(targetId);
+        if (el) {
+          el.classList.add("selected");
+          el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      }
+
+
+      updateSummary();
+    }
+
+    document.getElementById("reset-view-btn").addEventListener("click", () => {
+      selectedClass = null;
+      selectedCluster = null;
+      applyFilters();
+      svg.transition().duration(500).call(zoom.transform, d3.zoomIdentity);
+    });
+
+
+    updateSummary();
+  }
+
+
+  initSurvey();
+})();
+</script>
+
+</body>
+</html>

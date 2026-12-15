@@ -1,0 +1,1184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>(function (global) {
+  "use strict";
+
+  var STYLE_ID = "alhfrs-kit-style";
+  var CARNIVAL = {
+    label: "Notting Hill Carnival",
+    month: 7,
+    weekday: 1,
+    startOffsetDays: -2,
+    endOffsetDays: 0,
+    fill: "#c2410c",
+    fillOpacity: 0.18,
+    stroke: "#c2410c",
+    labelFontSize: 11,
+    labelOffsetY: 175,
+    labelOffsetX: -3,
+    minBandPx: 6
+  };
+
+  var CSS = [
+    "html,body{max-width:100%;overflow-x:hidden}",
+    ".alhfrs-box{box-sizing:border-box;width:100%;max-width:100%;min-width:0;overflow-x:hidden}",
+    ".alhfrs-box *{box-sizing:border-box;max-width:100%}",
+    ".alhfrs-box svg,.alhfrs-box canvas,.alhfrs-box img{max-width:100%;height:auto}",
+    ".alhfrs-box[data-bp='sm']{font-size:14px;padding:8px}",
+    ".alhfrs-box[data-bp='md']{font-size:15px;padding:12px}",
+    ".alhfrs-box[data-bp='lg']{font-size:16px;padding:16px}",
+    ".alhfrs-badge{font:12px/1.4 system-ui,sans-serif;opacity:.75;margin:4px 0;overflow-wrap:anywhere}",
+    ".alhfrs-key{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 16px;margin:6px 0;padding:0;list-style:none;font:13px/1.3 system-ui,sans-serif}",
+    ".alhfrs-key li{display:flex;align-items:flex-start;gap:6px;min-width:0;overflow-wrap:anywhere}",
+    ".alhfrs-key i{flex:0 0 auto;width:12px;height:12px;margin-top:2px;border-radius:2px}",
+    ".alhfrs-tip{position:fixed;left:0;top:0;z-index:99999;pointer-events:none;max-width:min(320px,calc(100vw - 16px))}"
+  ].join("");
+
+  var BASE_STYLE_ID = "alhfrs-kit-base-style";
+  var BASE_CSS = "div,section,main,article,aside,header,footer,nav,form{min-width:0}svg,canvas,img,select,input,textarea{max-width:100%}select{min-width:0}";
+
+
+
+
+  function ensureBaseStyle() {
+    if (document.getElementById(BASE_STYLE_ID)) return;
+    var s = document.createElement("style");
+    s.id = BASE_STYLE_ID;
+    s.textContent = BASE_CSS;
+    (document.head || document.documentElement).appendChild(s);
+  }
+
+
+
+
+  function ensureStyle() {
+    if (document.getElementById(STYLE_ID)) return;
+    var s = document.createElement("style");
+    s.id = STYLE_ID;
+    s.textContent = CSS;
+    (document.head || document.documentElement).appendChild(s);
+  }
+
+
+
+
+
+
+
+
+
+
+
+  function placeTooltip(el, pointerX, pointerY) {
+    ensureStyle();
+    el.classList.add("alhfrs-tip");
+    el.style.position = "fixed";
+    el.style.pointerEvents = "none";
+    var gap = 14, margin = 8;
+    var vw = document.documentElement.clientWidth || global.innerWidth;
+    var vh = document.documentElement.clientHeight || global.innerHeight;
+    var r = el.getBoundingClientRect();
+    var w = r.width, h = r.height;
+    var left = pointerX + gap;
+    if (left + w > vw - margin) left = pointerX - gap - w;
+    if (left < margin) left = Math.max(margin, Math.min(pointerX + gap, vw - margin - w));
+    var top = pointerY + gap;
+    if (top + h > vh - margin) top = pointerY - gap - h;
+    if (top < margin) top = Math.max(margin, vh - margin - h);
+    var overlapsX = pointerX >= left && pointerX <= left + w;
+    var overlapsY = pointerY >= top && pointerY <= top + h;
+    if (overlapsX && overlapsY) {
+      var above = pointerY - gap - h;
+      var below = pointerY + gap;
+      top = above >= margin ? above : Math.min(below, Math.max(margin, vh - margin - h));
+    }
+    el.style.left = left + "px";
+    el.style.top = top + "px";
+    return { left: left, top: top };
+  }
+
+
+
+
+
+
+
+
+
+  function nearestRecord(points, x, y, radiusPx) {
+    var best = null, bestD = (radiusPx || 16) * (radiusPx || 16);
+    for (var i = 0; i < points.length; i++) {
+      var p = points[i];
+      if (p == null || !isFinite(p.x) || !isFinite(p.y)) continue;
+      var dx = p.x - x, dy = p.y - y, d = dx * dx + dy * dy;
+      if (d <= bestD) { bestD = d; best = p; }
+    }
+    return best;
+  }
+
+
+
+
+
+
+
+
+
+  function cutoffBadge(container, isoDate, usedN, totalN) {
+    ensureStyle();
+    var old = container.querySelector(".alhfrs-badge");
+    if (old) old.remove();
+    var b = document.createElement("div");
+    b.className = "alhfrs-badge";
+    b.textContent = "Data up to " + isoDate + "; shows " + usedN + " of " + totalN + " records";
+    container.appendChild(b);
+    return b;
+  }
+
+
+
+
+
+
+
+
+  function responsiveBox(container, onChange) {
+    ensureStyle();
+    if (!document.querySelector("meta[name=viewport]")) {
+      var m = document.createElement("meta");
+      m.name = "viewport";
+      m.content = "width=device-width, initial-scale=1";
+      document.head.appendChild(m);
+    }
+    container.classList.add("alhfrs-box");
+    var state = { bp: "lg", w: 0 };
+    function apply() {
+      var w = container.clientWidth || document.documentElement.clientWidth;
+      var bp = w < 768 ? "sm" : (w < 1280 ? "md" : "lg");
+      var changed = bp !== state.bp || Math.abs(w - state.w) > 0;
+      state.bp = bp; state.w = w;
+      container.setAttribute("data-bp", bp);
+      if (changed && onChange) onChange(bp, w);
+    }
+    if (global.ResizeObserver) new ResizeObserver(apply).observe(container);
+    else global.addEventListener("resize", apply);
+    apply();
+    return { breakpoint: function () { return state.bp; }, width: function () { return state.w; } };
+  }
+
+
+
+
+
+
+  function keyBox(items) {
+    ensureStyle();
+    var ul = document.createElement("ul");
+    ul.className = "alhfrs-key";
+    items.forEach(function (it) {
+      var li = document.createElement("li");
+      var sw = document.createElement("i");
+      sw.style.background = it.color;
+      var t = document.createElement("span");
+      t.textContent = it.label;
+      li.appendChild(sw);
+      li.appendChild(t);
+      ul.appendChild(li);
+    });
+    return ul;
+  }
+
+
+
+
+
+
+  function augustBankHoliday(year) {
+    var d = new Date(Date.UTC(year, CARNIVAL.month + 1, 0));
+    var back = (d.getUTCDay() - CARNIVAL.weekday + 7) % 7;
+    d.setUTCDate(d.getUTCDate() - back);
+    return d;
+  }
+
+
+
+
+
+
+
+
+  function carnivalWeekends(dates) {
+    var iso = [], years = {};
+    (dates || []).forEach(function (d) {
+      var v = typeof d === "string" ? d : (d && d.date_start);
+      if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}/.test(v)) return;
+      v = v.slice(0, 10);
+      iso.push(v);
+      years[v.slice(0, 4)] = true;
+    });
+    var out = [];
+    Object.keys(years).sort().forEach(function (y) {
+      var bh = augustBankHoliday(+y);
+      var s = new Date(bh.getTime() + CARNIVAL.startOffsetDays * 864e5).toISOString().slice(0, 10);
+      var e = new Date(bh.getTime() + CARNIVAL.endOffsetDays * 864e5).toISOString().slice(0, 10);
+      var n = iso.filter(function (v) { return v >= s && v <= e; }).length;
+      if (n) out.push({ year: +y, start: s, end: e, count: n, label: CARNIVAL.label });
+    });
+    return out;
+  }
+
+
+
+
+
+
+
+
+
+
+  function markCarnival(svg, xScale, yTop, yBottom, dates) {
+    var ns = "http://www.w3.org/2000/svg";
+    var weekends = carnivalWeekends(dates);
+    var old = svg.querySelectorAll(".alhfrs-carnival");
+    for (var i = 0; i < old.length; i++) old[i].remove();
+    weekends.forEach(function (w) {
+      var a = w.start.split("-"), b = w.end.split("-");
+      var x0 = xScale(new Date(+a[0], +a[1] - 1, +a[2]));
+      var x1 = xScale(new Date(+b[0], +b[1] - 1, +b[2] + 1));
+      var width = Math.max(CARNIVAL.minBandPx, x1 - x0);
+      var g = document.createElementNS(ns, "g");
+      g.setAttribute("class", "alhfrs-carnival");
+      var r = document.createElementNS(ns, "rect");
+      r.setAttribute("x", x0);
+      r.setAttribute("y", yTop);
+      r.setAttribute("width", width);
+      r.setAttribute("height", Math.max(0, yBottom - yTop));
+      r.setAttribute("fill", CARNIVAL.fill);
+      r.setAttribute("fill-opacity", CARNIVAL.fillOpacity);
+      r.setAttribute("stroke", CARNIVAL.stroke);
+      r.setAttribute("pointer-events", "none");
+      var title = document.createElementNS(ns, "title");
+      title.textContent = w.label + " " + w.year + " (" + w.start + " to " + w.end + "): " + w.count + " deployment" + (w.count === 1 ? "" : "s");
+      r.appendChild(title);
+      var t = document.createElementNS(ns, "text");
+      t.setAttribute("x", x0 + CARNIVAL.labelOffsetX);
+      t.setAttribute("y", yTop + CARNIVAL.labelOffsetY);
+      t.setAttribute("transform", "rotate(-90 " + (x0 + CARNIVAL.labelOffsetX) + " " + (yTop + CARNIVAL.labelOffsetY) + ")");
+      t.setAttribute("text-anchor", "start");
+      t.setAttribute("font-size", CARNIVAL.labelFontSize);
+      t.setAttribute("fill", CARNIVAL.stroke);
+      t.setAttribute("pointer-events", "none");
+      t.textContent = w.label + " " + w.year;
+      g.appendChild(r);
+      g.appendChild(t);
+      svg.appendChild(g);
+    });
+    return weekends;
+  }
+
+  ensureBaseStyle();
+
+  global.ALHFRS_KIT = {
+    carnivalWeekends: carnivalWeekends,
+    markCarnival: markCarnival,
+    placeTooltip: placeTooltip,
+    nearestRecord: nearestRecord,
+    cutoffBadge: cutoffBadge,
+    responsiveBox: responsiveBox,
+    keyBox: keyBox
+  };
+})(window);
+</script>
+<script src="alhfrs-data.js"></script>
+  <meta charset="UTF-8">
+  <title>Sizing deployments by watchlist, not just arrests</title>
+  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: #f4eee2;
+      color: #241c14;
+      font-family: "Georgia", "Baskerville", "Times New Roman", serif;
+      line-height: 1.45;
+      padding: 32px 24px;
+      display: flex;
+      justify-content: center;
+      min-height: 100vh;
+    }
+
+    #page-container {
+      width: 100%;
+      max-width: 1040px;
+      background: #faf6ee;
+      border: 1px solid #c8bcab;
+      box-shadow: 0 4px 18px rgba(45, 34, 20, 0.08);
+      padding: 36px 40px 48px;
+    }
+
+     
+    .plate-header {
+      text-align: center;
+      border-bottom: 2px solid #2b221a;
+      padding-bottom: 16px;
+      margin-bottom: 20px;
+      position: relative;
+    }
+
+    .plate-number {
+      font-size: 11px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #6e6153;
+      margin-bottom: 4px;
+    }
+
+    h1 {
+      font-size: 25px;
+      font-weight: normal;
+      letter-spacing: 0.04em;
+      color: #1a140e;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+
+    .plate-subtitle {
+      font-size: 13.5px;
+      font-style: italic;
+      color: #55483a;
+      max-width: 780px;
+      margin: 0 auto;
+    }
+
+     
+    .preamble {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: baseline;
+      font-size: 12px;
+      color: #5a4d3f;
+      border-bottom: 1px solid #dfd6c8;
+      padding: 8px 4px 12px;
+      margin-bottom: 16px;
+    }
+
+    .survey-stats span {
+      font-weight: bold;
+      color: #241c14;
+    }
+
+     
+    #chart-wrap {
+      position: relative;
+      margin: 0 auto 18px;
+      border: 1px solid #7c6f5e;
+      background-color: #f7f2e7;
+    }
+
+    svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+     
+    .outer-neatline {
+      fill: none;
+      stroke: #2b221a;
+      stroke-width: 1.5;
+      pointer-events: none;
+    }
+
+    .inner-neatline {
+      fill: none;
+      stroke: #7c6f5e;
+      stroke-width: 0.6;
+      pointer-events: none;
+    }
+
+    .grid-line {
+      stroke: #d8cebe;
+      stroke-width: 0.6;
+      stroke-dasharray: 2, 4;
+      pointer-events: none;
+    }
+
+    .corner-label {
+      font-family: "Georgia", serif;
+      font-size: 10px;
+      letter-spacing: 0.06em;
+      fill: #5a4c3c;
+      text-transform: uppercase;
+      pointer-events: none;
+    }
+
+    .axis-label-deg {
+      font-family: "Georgia", serif;
+      font-size: 9.5px;
+      fill: #7d6e5d;
+      pointer-events: none;
+    }
+
+    .borough-boundary {
+      fill: #f2ece0;
+      stroke: #c2b5a2;
+      stroke-width: 0.65;
+    }
+
+     
+    .deploy-mark {
+      cursor: pointer;
+    }
+
+    .deploy-touch-target {
+      fill: transparent;
+      stroke: none;
+      pointer-events: all;
+    }
+
+    .deploy-visible-symbol {
+      transition: stroke-width 0.15s ease, opacity 0.15s ease;
+      pointer-events: none;
+    }
+
+    .deploy-mark:hover .deploy-visible-symbol {
+      stroke: #110c08 !important;
+      stroke-width: 2px !important;
+      opacity: 1 !important;
+    }
+
+    .deploy-mark.is-selected .deploy-visible-symbol {
+      stroke: #8b1e0f !important;
+      stroke-width: 2.4px !important;
+    }
+
+     
+    #inspector-panel {
+      border: 1px solid #7c6f5e;
+      background: #fbf7ee;
+      padding: 14px 18px;
+      margin-bottom: 20px;
+      box-shadow: inset 0 0 0 1px #ebe0ce;
+    }
+
+    .inspector-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #d4c7b2;
+      padding-bottom: 6px;
+      margin-bottom: 10px;
+    }
+
+    .inspector-title {
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      font-weight: bold;
+      color: #382c20;
+    }
+
+    .inspector-hint {
+      font-size: 11px;
+      font-style: italic;
+      color: #7b6b59;
+    }
+
+    .inspector-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px 18px;
+      font-size: 12px;
+    }
+
+    .metric-cell {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .metric-label {
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #6a5a4a;
+      margin-bottom: 2px;
+    }
+
+    .metric-value {
+      font-size: 13.5px;
+      font-weight: bold;
+      color: #1e160e;
+    }
+
+    .metric-value.highlight-rate {
+      color: #8b1e0f;
+    }
+
+     
+    #tooltip {
+      position: absolute;
+      visibility: hidden;
+      background-color: #faf6ee;
+      color: #221b13;
+      border: 1px solid #5a4b3a;
+      box-shadow: 2px 3px 10px rgba(45, 34, 20, 0.18);
+      padding: 10px 13px;
+      font-size: 12px;
+      pointer-events: none;
+      max-width: 290px;
+      z-index: 999;
+      line-height: 1.4;
+    }
+
+    #tooltip .tt-loc {
+      font-weight: bold;
+      font-size: 13px;
+      border-bottom: 1px solid #c9bdae;
+      padding-bottom: 4px;
+      margin-bottom: 5px;
+      color: #1a120b;
+    }
+
+    #tooltip .tt-row {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 3px;
+    }
+
+    #tooltip .tt-label {
+      color: #6a5c4d;
+      margin-right: 12px;
+    }
+
+    #tooltip .tt-val {
+      font-weight: 500;
+      text-align: right;
+    }
+
+    #tooltip .tt-note {
+      margin-top: 5px;
+      padding-top: 4px;
+      font-style: italic;
+      font-size: 10.5px;
+      color: #7a6652;
+      border-top: 1px dashed #d6cbba;
+    }
+
+     
+    .legend-panel {
+      display: grid;
+      grid-template-columns: 1.2fr 1.3fr;
+      gap: 20px;
+      border: 1px solid #b8ab99;
+      background: #fbf8f2;
+      padding: 16px 20px;
+      margin-bottom: 20px;
+    }
+
+    @media (max-width: 600px) {
+      .legend-panel {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .legend-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      font-weight: bold;
+      color: #3b3024;
+      margin-bottom: 10px;
+      border-bottom: 1px solid #ded5c6;
+      padding-bottom: 3px;
+    }
+
+    .operator-classes {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .operator-row {
+      display: flex;
+      align-items: center;
+      font-size: 12px;
+      color: #2b2219;
+    }
+
+    .op-swatch {
+      width: 14px;
+      height: 14px;
+      border: 1px solid #20170f;
+      margin-right: 10px;
+      flex-shrink: 0;
+    }
+
+    .size-legend-vis {
+      display: flex;
+      align-items: flex-end;
+      gap: 16px;
+      height: 52px;
+      padding-bottom: 2px;
+      flex-wrap: wrap;
+    }
+
+    .size-sample {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .size-bubble {
+      border: 1px solid #33271c;
+      background-color: rgba(60, 50, 40, 0.22);
+      border-radius: 50%;
+    }
+
+    .size-bubble.null-ring {
+      border: 1.5px dashed #443528;
+      background-color: transparent;
+    }
+
+    .size-label {
+      font-size: 10px;
+      color: #5d4f40;
+      white-space: nowrap;
+    }
+
+     
+    .documentary-notes {
+      font-size: 11px;
+      color: #55483a;
+      border-top: 1px solid #d4c8b7;
+      padding-top: 14px;
+      line-height: 1.55;
+    }
+
+    .documentary-notes p {
+      margin-bottom: 6px;
+    }
+
+    .documentary-notes strong {
+      color: #241c14;
+    }
+  </style>
+</head>
+<body>
+
+<div id="page-container">
+  <div class="plate-header">
+    <div class="plate-number">Statistical Cartography — Descriptive London Survey</div>
+    <h1>Sizing deployments by watchlist, not just arrests</h1>
+    <div class="plate-subtitle">
+      A spatial distribution of facial recognition deployments across Greater London, scaling each incident mark by watchlist volume (persons sought) using a square-root area metric.
+    </div>
+  </div>
+
+  <div class="preamble">
+    <div id="status-counts" class="survey-stats">
+      Examining records across Metropolitan Police, British Transport Police, and retail surveillance…
+    </div>
+    <div style="font-style: italic;">Coordinates: Greater London Bounding Quad (51.28°N – 51.69°N, 0.51°W – 0.34°E)</div>
+  </div>
+
+  
+  <div id="inspector-panel">
+    <div class="inspector-header">
+      <span class="inspector-title">Deployment Cadastre &amp; Arrest Yield Inspector</span>
+      <span class="inspector-hint" id="inspector-hint">Click any deployment mark to lock inspection</span>
+    </div>
+    <div class="inspector-grid" id="inspector-content">
+      <div class="metric-cell">
+        <span class="metric-label">Deployment Location</span>
+        <span class="metric-value" id="insp-location">—</span>
+      </div>
+      <div class="metric-cell">
+        <span class="metric-label">Operator &amp; Class</span>
+        <span class="metric-value" id="insp-operator">—</span>
+      </div>
+      <div class="metric-cell">
+        <span class="metric-label">Watchlist Size</span>
+        <span class="metric-value" id="insp-watchlist">—</span>
+      </div>
+      <div class="metric-cell">
+        <span class="metric-label">Faces Scanned</span>
+        <span class="metric-value" id="insp-faces">—</span>
+      </div>
+      <div class="metric-cell">
+        <span class="metric-label">Arrests Recorded</span>
+        <span class="metric-value" id="insp-arrests">—</span>
+      </div>
+      <div class="metric-cell">
+        <span class="metric-label">Arrest Yield Ratio</span>
+        <span class="metric-value highlight-rate" id="insp-rate">—</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="chart-wrap">
+    <svg id="london-map" viewBox="0 0 940 680" preserveAspectRatio="xMidYMid meet"></svg>
+    <div id="tooltip"></div>
+  </div>
+
+  <div class="legend-panel">
+    <div>
+      <div class="legend-title">Classification by Operator Type</div>
+      <div class="operator-classes">
+        <div class="operator-row">
+          <div class="op-swatch" style="background-color: rgba(43, 69, 99, 0.60); border-color: #16283b;"></div>
+          <div><strong>Law Enforcement:</strong> Metropolitan Police Service &amp; British Transport Police</div>
+        </div>
+        <div class="operator-row">
+          <div class="op-swatch" style="background-color: rgba(166, 58, 42, 0.65); border-color: #5c1b11;"></div>
+          <div><strong>Retail Surveillance:</strong> Private retail installations (Facewatch / Sainsbury's)</div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="legend-title">Watchlist Scale (Area ∝ Persons on Watchlist)</div>
+      <div class="size-legend-vis">
+        <div class="size-sample">
+          <div class="size-bubble null-ring" style="width: 14px; height: 14px;"></div>
+          <span class="size-label" id="legend-null-count">Null (open ring)</span>
+        </div>
+        <div class="size-sample">
+          <div class="size-bubble" style="width: 10px; height: 10px;"></div>
+          <span class="size-label">500</span>
+        </div>
+        <div class="size-sample">
+          <div class="size-bubble" style="width: 18px; height: 18px;"></div>
+          <span class="size-label">2,000</span>
+        </div>
+        <div class="size-sample">
+          <div class="size-bubble" style="width: 28px; height: 28px;"></div>
+          <span class="size-label">5,000</span>
+        </div>
+        <div class="size-sample">
+          <div class="size-bubble" style="width: 40px; height: 40px;"></div>
+          <span class="size-label">10,000</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="documentary-notes">
+    <p><strong>Cadastral &amp; Survey Discipline:</strong> Every mapped point is extracted directly from police disclosures and registers in <code>window.ALHFRS_DATA</code>. Coordinates are projected via <code>d3.geoMercator()</code> fitted to verified borough boundaries in <code>london-boroughs.geojson</code>, maintaining authentic aspect ratio. Where operations coincide at identical geocoded centroids, points are radially displaced to prevent occlusive stacking.</p>
+    <p><strong>Record Quality &amp; Watchlist Transparency:</strong> Watchlist numbers are not published across all registers. Metropolitan Police records publish watchlist size on 220 operations; British Transport Police records report watchlist numbers across all 22 station operations; private retail records disclose no subject totals. Rather than falsifying absent data with numeric counts, omitted watchlist records are rendered strictly as dashed non-numeric rings.</p>
+  </div>
+</div>
+
+<script>
+(function() {
+  const LAT_MIN = 51.28;
+  const LAT_MAX = 51.69;
+  const LON_MIN = -0.51;
+  const LON_MAX = 0.34;
+
+  const svg = d3.select("#london-map");
+  const width = 940;
+  const height = 680;
+
+  const margin = { top: 40, right: 54, bottom: 44, left: 54 };
+  const plotWidth = width - margin.left - margin.right;
+  const plotHeight = height - margin.top - margin.bottom;
+
+  function getOperatorColor(opType) {
+    switch (opType) {
+      case "retail":
+        return { fill: "rgba(166, 58, 42, 0.65)", stroke: "#5c1b11" };
+      case "law_enforcement":
+      default:
+        return { fill: "rgba(43, 69, 99, 0.60)", stroke: "#16283b" };
+    }
+  }
+
+  function updateInspector(d) {
+    if (!d) return;
+    document.getElementById("insp-location").textContent = d.location_name + (d.borough ? ` (${d.borough})` : "");
+    document.getElementById("insp-operator").textContent = `${d.operator} [${d.operator_type}]`;
+    document.getElementById("insp-watchlist").textContent = d.has_recorded_watchlist
+      ? `${d.watchlist_size.toLocaleString()} persons`
+      : "Undisclosed / null";
+
+    const faces = (d.outcome_faces_scanned !== null && d.outcome_faces_scanned !== undefined)
+      ? Number(d.outcome_faces_scanned)
+      : null;
+    const arrests = (d.outcome_arrests !== null && d.outcome_arrests !== undefined)
+      ? Number(d.outcome_arrests)
+      : null;
+
+    document.getElementById("insp-faces").textContent = (faces !== null)
+      ? faces.toLocaleString()
+      : "Not recorded";
+    document.getElementById("insp-arrests").textContent = (arrests !== null)
+      ? arrests.toString()
+      : "Not recorded";
+
+    if (arrests !== null && faces !== null && faces > 0) {
+      const yieldPct = (arrests / faces) * 100;
+      document.getElementById("insp-rate").textContent = `${yieldPct.toFixed(2)}% (${arrests} / ${faces.toLocaleString()})`;
+    } else if (arrests !== null && faces === 0) {
+      document.getElementById("insp-rate").textContent = "N/A (0 faces scanned)";
+    } else {
+      document.getElementById("insp-rate").textContent = "N/A (data missing)";
+    }
+
+    document.getElementById("inspector-hint").textContent = `Selected ID: ${d.id || 'N/A'} [${d.date_start}]`;
+  }
+
+  function renderMap() {
+    if (!window.ALHFRS_DATA) {
+      setTimeout(renderMap, 80);
+      return;
+    }
+
+    const rawDeployments = [];
+    if (Array.isArray(window.ALHFRS_DATA["met-police-lfr.json"])) {
+      window.ALHFRS_DATA["met-police-lfr.json"].forEach(d => rawDeployments.push(d));
+    }
+    if (Array.isArray(window.ALHFRS_DATA["btp-lfr.json"])) {
+      window.ALHFRS_DATA["btp-lfr.json"].forEach(d => rawDeployments.push(d));
+    }
+    if (Array.isArray(window.ALHFRS_DATA["private-operators.json"])) {
+      window.ALHFRS_DATA["private-operators.json"].forEach(d => rawDeployments.push(d));
+    }
+
+    const deployments = [];
+    let recordedWatchlistCount = 0;
+    let nullWatchlistCount = 0;
+    let maxWatchlist = 1000;
+
+    rawDeployments.forEach(d => {
+      const lat = parseFloat(d.lat);
+      const lon = parseFloat(d.lon);
+      if (!isNaN(lat) && !isNaN(lon)) {
+        if (lat >= LAT_MIN && lat <= LAT_MAX && lon >= LON_MIN && lon <= LON_MAX) {
+          const hasWatchlist = (d.watchlist_size !== null && d.watchlist_size !== undefined && !isNaN(Number(d.watchlist_size)) && Number(d.watchlist_size) > 0);
+          const wl = hasWatchlist ? Number(d.watchlist_size) : null;
+          if (hasWatchlist) {
+            recordedWatchlistCount++;
+            if (wl > maxWatchlist) maxWatchlist = wl;
+          } else {
+            nullWatchlistCount++;
+          }
+          deployments.push({
+            id: d.id || "",
+            location_name: d.location_name || "Unspecified street or facility",
+            date_start: d.date_start || "Undated",
+            operator: d.operator || "Unrecorded operator",
+            operator_type: d.operator_type === "retail" ? "retail" : "law_enforcement",
+            borough: d.borough || null,
+            watchlist_size: wl,
+            has_recorded_watchlist: hasWatchlist,
+            outcome_arrests: (d.outcome_arrests !== undefined && d.outcome_arrests !== null) ? Number(d.outcome_arrests) : null,
+            outcome_alerts: (d.outcome_alerts !== undefined && d.outcome_alerts !== null) ? Number(d.outcome_alerts) : null,
+            outcome_faces_scanned: (d.outcome_faces_scanned !== undefined && d.outcome_faces_scanned !== null) ? Number(d.outcome_faces_scanned) : null,
+            lat: lat,
+            lon: lon
+          });
+        }
+      }
+    });
+
+
+    const statsEl = document.getElementById("status-counts");
+    if (statsEl) {
+      const outsideCount = rawDeployments.length - deployments.length;
+      statsEl.innerHTML = `Survey total: <span>${deployments.length} of ${rawDeployments.length} records plotted</span> (${outsideCount} outside coordinate bounds) — <span>${recordedWatchlistCount}</span> with published watchlist count, <span>${nullWatchlistCount}</span> undisclosed/null.`;
+    }
+
+    const legendNullEl = document.getElementById("legend-null-count");
+    if (legendNullEl) {
+      legendNullEl.textContent = `Null (${nullWatchlistCount} omitted)`;
+    }
+
+    svg.selectAll("*").remove();
+
+
+    svg.append("rect")
+      .attr("x", margin.left)
+      .attr("y", margin.top)
+      .attr("width", plotWidth)
+      .attr("height", plotHeight)
+      .attr("fill", "#fbf7ef");
+
+
+    const boroughData = (window.ALHFRS_LAYERS && window.ALHFRS_LAYERS["london-boroughs.geojson"])
+      ? window.ALHFRS_LAYERS["london-boroughs.geojson"]
+      : null;
+
+    const projection = d3.geoMercator();
+    if (boroughData) {
+      projection.fitExtent(
+        [[margin.left + 10, margin.top + 10], [margin.left + plotWidth - 10, margin.top + plotHeight - 10]],
+        boroughData
+      );
+    } else {
+      projection
+        .center([-0.09, 51.49])
+        .scale(49000)
+        .translate([margin.left + plotWidth / 2, margin.top + plotHeight / 2]);
+    }
+
+    const pathGenerator = d3.geoPath().projection(projection);
+
+
+    if (boroughData && boroughData.features) {
+      svg.append("g")
+        .attr("class", "borough-group")
+        .selectAll("path")
+        .data(boroughData.features)
+        .enter()
+        .append("path")
+        .attr("class", "borough-boundary")
+        .attr("d", pathGenerator);
+    }
+
+
+    const gridG = svg.append("g").attr("class", "grid-group");
+    const lonTicks = [-0.4, -0.3, -0.2, -0.1, 0.0, 0.1, 0.2, 0.3];
+    lonTicks.forEach(lon => {
+      const pTop = projection([lon, LAT_MAX]);
+      const pBottom = projection([lon, LAT_MIN]);
+      if (pTop && pBottom) {
+        const x = pTop[0];
+        if (x >= margin.left && x <= margin.left + plotWidth) {
+          gridG.append("line")
+            .attr("class", "grid-line")
+            .attr("x1", x).attr("y1", margin.top)
+            .attr("x2", x).attr("y2", margin.top + plotHeight);
+
+          svg.append("text")
+            .attr("class", "axis-label-deg")
+            .attr("x", x)
+            .attr("y", margin.top - 7)
+            .attr("text-anchor", "middle")
+            .text(`${Math.abs(lon).toFixed(1)}°${lon < 0 ? "W" : lon > 0 ? "E" : ""}`);
+
+          svg.append("text")
+            .attr("class", "axis-label-deg")
+            .attr("x", x)
+            .attr("y", margin.top + plotHeight + 14)
+            .attr("text-anchor", "middle")
+            .text(`${Math.abs(lon).toFixed(1)}°${lon < 0 ? "W" : lon > 0 ? "E" : ""}`);
+        }
+      }
+    });
+
+    const latTicks = [51.3, 51.4, 51.5, 51.6];
+    latTicks.forEach(lat => {
+      const pLeft = projection([LON_MIN, lat]);
+      if (pLeft) {
+        const y = pLeft[1];
+        if (y >= margin.top && y <= margin.top + plotHeight) {
+          gridG.append("line")
+            .attr("class", "grid-line")
+            .attr("x1", margin.left).attr("y1", y)
+            .attr("x2", margin.left + plotWidth).attr("y2", y);
+
+          svg.append("text")
+            .attr("class", "axis-label-deg")
+            .attr("x", margin.left - 6)
+            .attr("y", y + 3.5)
+            .attr("text-anchor", "end")
+            .text(`${lat.toFixed(1)}°N`);
+
+          svg.append("text")
+            .attr("class", "axis-label-deg")
+            .attr("x", margin.left + plotWidth + 6)
+            .attr("y", y + 3.5)
+            .attr("text-anchor", "start")
+            .text(`${lat.toFixed(1)}°N`);
+        }
+      }
+    });
+
+
+    svg.append("rect")
+      .attr("class", "inner-neatline")
+      .attr("x", margin.left - 2)
+      .attr("y", margin.top - 2)
+      .attr("width", plotWidth + 4)
+      .attr("height", plotHeight + 4);
+
+    svg.append("rect")
+      .attr("class", "outer-neatline")
+      .attr("x", margin.left)
+      .attr("y", margin.top)
+      .attr("width", plotWidth)
+      .attr("height", plotHeight);
+
+
+    const boundaryCornerLabels = [
+      { text: "North Margin: 51.69° N (Enfield Boundary)", x: margin.left + 8, y: margin.top + 15, anchor: "start" },
+      { text: "East Margin: 0.34° E (Havering Boundary)", x: margin.left + plotWidth - 8, y: margin.top + 15, anchor: "end" },
+      { text: "West Margin: 0.51° W (Hillingdon Boundary)", x: margin.left + 8, y: margin.top + plotHeight - 10, anchor: "start" },
+      { text: "South Margin: 51.28° N (Croydon / Bromley Boundary)", x: margin.left + plotWidth - 8, y: margin.top + plotHeight - 10, anchor: "end" }
+    ];
+
+    boundaryCornerLabels.forEach(c => {
+      svg.append("text")
+        .attr("class", "corner-label")
+        .attr("x", c.x)
+        .attr("y", c.y)
+        .attr("text-anchor", c.anchor)
+        .text(c.text);
+    });
+
+
+    const rScale = d3.scaleSqrt()
+      .domain([1, Math.max(maxWatchlist, 10000)])
+      .range([3.5, 20]);
+
+
+    const coordGroups = d3.group(deployments, d => `${d.lat.toFixed(4)},${d.lon.toFixed(4)}`);
+    coordGroups.forEach(group => {
+      const basePt = projection([group[0].lon, group[0].lat]);
+      const bx = basePt ? basePt[0] : margin.left + plotWidth / 2;
+      const by = basePt ? basePt[1] : margin.top + plotHeight / 2;
+
+      if (group.length === 1) {
+        group[0].projX = bx;
+        group[0].projY = by;
+      } else {
+        const count = group.length;
+        group.forEach((d, idx) => {
+          if (count <= 7) {
+            const angle = (idx / count) * 2 * Math.PI - Math.PI / 2;
+            const dist = 7.5;
+            d.projX = bx + dist * Math.cos(angle);
+            d.projY = by + dist * Math.sin(angle);
+          } else {
+
+            const phi = idx * 2.39996;
+            const r = Math.min(26, 3.2 * Math.sqrt(idx + 1));
+            d.projX = bx + r * Math.cos(phi);
+            d.projY = by + r * Math.sin(phi);
+          }
+        });
+      }
+    });
+
+
+    const sortedDeployments = [...deployments].sort((a, b) => {
+      const wA = a.has_recorded_watchlist ? a.watchlist_size : -1;
+      const wB = b.has_recorded_watchlist ? b.watchlist_size : -1;
+      return wB - wA;
+    });
+
+
+    if (sortedDeployments.length > 0) {
+      updateInspector(sortedDeployments.find(d => d.has_recorded_watchlist && d.outcome_arrests !== null) || sortedDeployments[0]);
+    }
+
+    const tooltip = d3.select("#tooltip");
+    const container = document.getElementById("chart-wrap");
+    const dotsG = svg.append("g").attr("class", "deployments-layer");
+
+    const marks = dotsG.selectAll("g.deploy-mark")
+      .data(sortedDeployments)
+      .enter()
+      .append("g")
+      .attr("class", "deploy-mark")
+      .attr("transform", d => `translate(${d.projX}, ${d.projY})`);
+
+
+    marks.append("circle")
+      .attr("class", "deploy-touch-target")
+      .attr("r", 20);
+
+
+    marks.each(function(d) {
+      const g = d3.select(this);
+      const opCol = getOperatorColor(d.operator_type);
+
+      if (d.has_recorded_watchlist) {
+        g.append("circle")
+          .attr("class", "deploy-visible-symbol")
+          .attr("r", rScale(d.watchlist_size))
+          .attr("fill", opCol.fill)
+          .attr("stroke", opCol.stroke)
+          .attr("stroke-width", 0.75);
+      } else {
+
+        g.append("circle")
+          .attr("class", "deploy-visible-symbol")
+          .attr("r", 5)
+          .attr("fill", "none")
+          .attr("stroke", opCol.stroke)
+          .attr("stroke-width", 1.4)
+          .attr("stroke-dasharray", "2, 1.8");
+      }
+    });
+
+
+    marks.on("mousemove", function(event, d) {
+      const bounds = container.getBoundingClientRect();
+      const mouseX = event.clientX - bounds.left;
+      const mouseY = event.clientY - bounds.top;
+
+      const watchlistDisplay = d.has_recorded_watchlist
+        ? `${d.watchlist_size.toLocaleString()} persons`
+        : "Null / undisclosed (open ring)";
+
+      let html = `
+        <div class="tt-loc">${d.location_name}</div>
+        <div class="tt-row"><span class="tt-label">Date:</span><span class="tt-val">${d.date_start}</span></div>
+        <div class="tt-row"><span class="tt-label">Operator:</span><span class="tt-val">${d.operator}</span></div>
+        <div class="tt-row"><span class="tt-label">Operator Class:</span><span class="tt-val">${d.operator_type === 'retail' ? 'Retail Surveillance' : 'Law Enforcement'}</span></div>
+        <div class="tt-row"><span class="tt-label">Watchlist Size:</span><span class="tt-val" style="font-weight:bold;">${watchlistDisplay}</span></div>
+      `;
+
+      if (d.outcome_arrests !== null) {
+        html += `<div class="tt-row"><span class="tt-label">Arrests Recorded:</span><span class="tt-val">${d.outcome_arrests}</span></div>`;
+      }
+      if (d.outcome_faces_scanned !== null) {
+        html += `<div class="tt-row"><span class="tt-label">Faces Scanned (est.):</span><span class="tt-val">${Number(d.outcome_faces_scanned).toLocaleString()}</span></div>`;
+      }
+      if (d.outcome_arrests !== null && d.outcome_faces_scanned && d.outcome_faces_scanned > 0) {
+        const rate = ((d.outcome_arrests / d.outcome_faces_scanned) * 100).toFixed(2);
+        html += `<div class="tt-row"><span class="tt-label">Arrest Yield:</span><span class="tt-val" style="color:#8b1e0f;font-weight:bold;">${rate}%</span></div>`;
+      }
+
+      if (!d.has_recorded_watchlist) {
+        html += `<div class="tt-note">Note: Watchlist figure omitted from source disclosure; rendered as non-numeric symbol.</div>`;
+      }
+
+      tooltip.html(html).style("visibility", "visible");
+
+      const ttWidth = 270;
+      let left = mouseX + 14;
+      let top = mouseY + 14;
+      if (left + ttWidth > bounds.width - 20) left = mouseX - ttWidth - 14;
+      if (top > bounds.height - 130) top = mouseY - 120;
+      tooltip.style("left", `${left}px`).style("top", `${top}px`);
+    })
+    .on("mouseout", function() {
+      tooltip.style("visibility", "hidden");
+    })
+    .on("click", function(event, d) {
+      marks.classed("is-selected", false);
+      d3.select(this).classed("is-selected", true);
+      updateInspector(d);
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", renderMap);
+  } else {
+    renderMap();
+  }
+})();
+</script>
+
+</body>
+</html>
