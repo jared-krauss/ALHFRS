@@ -5,6 +5,17 @@
   "use strict";
 
   var STYLE_ID = "alhfrs-kit-style";
+  var DATA_GLOBAL = "ALHFRS_DATA";
+  var COUNT_ATTRIBUTE = "data-alhfrs-count";
+  var COUNT_TEXT_ATTRIBUTE = "data-alhfrs-count-text";
+  var COUNT_ALIASES = {
+    met: "met-police-lfr.json",
+    btp: "btp-lfr.json",
+    "private": "private-operators.json",
+    swp: "south-wales-police-lfr.json",
+    rfr: "retrospective-fr.json",
+    enforcement: "enforcement-actions.json"
+  };
   var CARNIVAL = {
     label: "Notting Hill Carnival",
     month: 7,
@@ -277,9 +288,74 @@
     return weekends;
   }
 
+
+
+
+
+
+
+
+
+
+
+
+  function count(expr) {
+    var data = global[DATA_GLOBAL];
+    if (!data) throw new Error("ALHFRS_KIT.count: window." + DATA_GLOBAL + " is not loaded");
+    var parts = String(expr).split("|");
+    var filter = parts[1] ? /^(with|without):(\w+)$/.exec(parts[1].trim()) : null;
+    if (parts[1] && !filter) throw new Error("ALHFRS_KIT.count: cannot read the filter '" + parts[1] + "'");
+    var total = 0;
+    function add(list) {
+      if (!filter) { total += list.length; return; }
+      list.forEach(function (rec) {
+        var filled = rec && rec[filter[2]] != null;
+        if (filled === (filter[1] === "with")) total += 1;
+      });
+    }
+    parts[0].split("+").forEach(function (raw) {
+      var name = raw.trim();
+      if (name === "all") {
+        Object.keys(data).forEach(function (k) { if (Array.isArray(data[k])) add(data[k]); });
+        return;
+      }
+      var key = COUNT_ALIASES[name] || name;
+      var list = data[key] || data[key + ".json"];
+      if (!Array.isArray(list)) throw new Error("ALHFRS_KIT.count: no data list called '" + name + "'");
+      add(list);
+    });
+    return total;
+  }
+
+
+
+
+
+
+
+
+
+  function fillCounts(root) {
+    var els = (root || document).querySelectorAll("[" + COUNT_ATTRIBUTE + "]");
+    for (var i = 0; i < els.length; i++) {
+      var n = String(count(els[i].getAttribute(COUNT_ATTRIBUTE)));
+      var template = els[i].getAttribute(COUNT_TEXT_ATTRIBUTE);
+      els[i].textContent = template ? template.replace("{n}", n) : n;
+    }
+    return els.length;
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { fillCounts(); });
+  } else {
+    fillCounts();
+  }
+
   ensureBaseStyle();
 
   global.ALHFRS_KIT = {
+    count: count,
+    fillCounts: fillCounts,
     carnivalWeekends: carnivalWeekends,
     markCarnival: markCarnival,
     placeTooltip: placeTooltip,

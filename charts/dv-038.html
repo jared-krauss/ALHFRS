@@ -5,6 +5,17 @@
   "use strict";
 
   var STYLE_ID = "alhfrs-kit-style";
+  var DATA_GLOBAL = "ALHFRS_DATA";
+  var COUNT_ATTRIBUTE = "data-alhfrs-count";
+  var COUNT_TEXT_ATTRIBUTE = "data-alhfrs-count-text";
+  var COUNT_ALIASES = {
+    met: "met-police-lfr.json",
+    btp: "btp-lfr.json",
+    "private": "private-operators.json",
+    swp: "south-wales-police-lfr.json",
+    rfr: "retrospective-fr.json",
+    enforcement: "enforcement-actions.json"
+  };
   var CARNIVAL = {
     label: "Notting Hill Carnival",
     month: 7,
@@ -277,9 +288,74 @@
     return weekends;
   }
 
+
+
+
+
+
+
+
+
+
+
+
+  function count(expr) {
+    var data = global[DATA_GLOBAL];
+    if (!data) throw new Error("ALHFRS_KIT.count: window." + DATA_GLOBAL + " is not loaded");
+    var parts = String(expr).split("|");
+    var filter = parts[1] ? /^(with|without):(\w+)$/.exec(parts[1].trim()) : null;
+    if (parts[1] && !filter) throw new Error("ALHFRS_KIT.count: cannot read the filter '" + parts[1] + "'");
+    var total = 0;
+    function add(list) {
+      if (!filter) { total += list.length; return; }
+      list.forEach(function (rec) {
+        var filled = rec && rec[filter[2]] != null;
+        if (filled === (filter[1] === "with")) total += 1;
+      });
+    }
+    parts[0].split("+").forEach(function (raw) {
+      var name = raw.trim();
+      if (name === "all") {
+        Object.keys(data).forEach(function (k) { if (Array.isArray(data[k])) add(data[k]); });
+        return;
+      }
+      var key = COUNT_ALIASES[name] || name;
+      var list = data[key] || data[key + ".json"];
+      if (!Array.isArray(list)) throw new Error("ALHFRS_KIT.count: no data list called '" + name + "'");
+      add(list);
+    });
+    return total;
+  }
+
+
+
+
+
+
+
+
+
+  function fillCounts(root) {
+    var els = (root || document).querySelectorAll("[" + COUNT_ATTRIBUTE + "]");
+    for (var i = 0; i < els.length; i++) {
+      var n = String(count(els[i].getAttribute(COUNT_ATTRIBUTE)));
+      var template = els[i].getAttribute(COUNT_TEXT_ATTRIBUTE);
+      els[i].textContent = template ? template.replace("{n}", n) : n;
+    }
+    return els.length;
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { fillCounts(); });
+  } else {
+    fillCounts();
+  }
+
   ensureBaseStyle();
 
   global.ALHFRS_KIT = {
+    count: count,
+    fillCounts: fillCounts,
     carnivalWeekends: carnivalWeekends,
     markCarnival: markCarnival,
     placeTooltip: placeTooltip,
@@ -772,7 +848,7 @@
 
   <div class="documentary-notes">
     <p><strong>Cadastral &amp; Survey Discipline:</strong> Every mapped point is extracted directly from police disclosures and registers in <code>window.ALHFRS_DATA</code>. Coordinates are projected via <code>d3.geoMercator()</code> fitted to verified borough boundaries in <code>london-boroughs.geojson</code>, maintaining authentic aspect ratio. Where operations coincide at identical geocoded centroids, points are radially displaced to prevent occlusive stacking.</p>
-    <p><strong>Record Quality &amp; Watchlist Transparency:</strong> Watchlist numbers are not published across all registers. Metropolitan Police records publish watchlist size on 220 operations; British Transport Police records report watchlist numbers across all 22 station operations; private retail records disclose no subject totals. Rather than falsifying absent data with numeric counts, omitted watchlist records are rendered strictly as dashed non-numeric rings.</p>
+    <p><strong>Record Quality &amp; Watchlist Transparency:</strong> Watchlist numbers are not published across all registers. The Metropolitan Police print a watchlist size for every deployment in their records from 2020 on: <span data-alhfrs-count="met|with:watchlist_size"></span> of the <span data-alhfrs-count="met"></span> Met records here carry one, and the rest have no printed row behind them; British Transport Police records report watchlist numbers across all <span data-alhfrs-count="btp"></span> station operations; private retail records disclose no subject totals. Rather than falsifying absent data with numeric counts, omitted watchlist records are rendered strictly as dashed non-numeric rings.</p>
   </div>
 </div>
 
