@@ -26,7 +26,7 @@
     --ink: #1c2430; --paper: #ffffff; --dim: rgba(18, 22, 30, 0.55);
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, sans-serif; }
+  html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, sans-serif; overflow: hidden; overflow: clip; }
    
   #map { height: 100vh; height: 100dvh; width: 100%; }
 
@@ -188,6 +188,10 @@
   .quality { display: inline-block; padding: .08rem .55rem; border-radius: 10px; font-size: .78rem; color: #fff; }
   .quality.confirmed { background: #2e7d32; } .quality.approximate { background: #b07a1e; } .quality.unverified { background: #9a3b3b; }
   #panel .news-item { font-size: .84rem; margin: .4rem 0; }
+  #panel .about { font-size: .84rem; line-height: 1.45; margin-top: .9rem; padding-top: .7rem; border-top: 1px solid #e2e6ea; overflow-wrap: anywhere; }
+  #panel .about h3 { font-size: .88rem; font-weight: 600; color: #55606e; margin: 0 0 .25rem; }
+  #panel .about p { margin: 0 0 .5rem; }
+  #panel .about .star { padding-left: .7rem; text-indent: -.7rem; }
   #panel .splat-frame { width: 100%; height: 260px; border: 0; border-radius: 4px; display: block; }
 
    
@@ -435,6 +439,8 @@ async function loadAll() {
           outcome_true_alerts: r.outcome_true_alerts ?? null,
           outcome_false_alerts: r.outcome_false_alerts ?? null,
           outcome_arrests: r.outcome_arrests ?? null,
+          unconfirmed: r.outcome_true_alerts_unconfirmed ?? null,
+          camera: r.deployment_type || '', public_notes: r.public_notes || '',
         },
       });
     }
@@ -876,6 +882,23 @@ function sameDayElsewhere(p) {
   return ALLDATA.features.map(x => x.properties)
     .filter(o => o.id !== p.id && o.op === p.op && o.date === p.date && o.name !== p.name);
 }
+
+
+function alertSplit(p) {
+  if (p.outcome_true_alerts == null) return '';
+  const parts = [`${p.outcome_true_alerts} confirmed true`];
+  if (p.unconfirmed) parts.push(`${p.unconfirmed} true but not confirmed`);
+  if (p.outcome_false_alerts != null) parts.push(`${p.outcome_false_alerts} false`);
+  return esc(parts.join(', ')) + (/(^|\s)\* /.test(p.public_notes) ? '<a href="#panel-star" aria-label="see the note">*</a>' : '');
+}
+
+function aboutBlock(p) {
+  const [plain, ...starred] = p.public_notes.split(/(?:^|\s)\* /);
+  const text = plain.replace(/Source ref: https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
+  if (!text && !starred.length) return '';
+  return `<section class="about"><h3>About this record</h3>${text ? `<p>${esc(text)}</p>` : ''}${starred.map((s, i) =>
+    `<p class="star"${i ? '' : ' id="panel-star"'}>* ${esc(s.trim())}</p>`).join('')}</section>`;
+}
 let lastFocus = null;
 function openPanel(id) {
   const f = ALLDATA.features.find(x => x.properties.id === id);
@@ -898,11 +921,13 @@ function openPanel(id) {
       ${p.borough ? `<dt>Borough</dt><dd>${esc(p.borough)}</dd>` : ''}
       ${p.purpose ? `<dt>Stated purpose</dt><dd>${esc(p.purpose)}</dd>` : ''}
       ${p.arrests != null ? `<dt>Arrests</dt><dd>${esc(p.arrests)}</dd>` : ''}
-      ${p.alerts != null ? `<dt>Alerts</dt><dd>${esc(p.alerts)}</dd>` : ''}
+      ${p.alerts != null ? `<dt>Alerts</dt><dd>${esc(p.alerts)}${alertSplit(p) ? `<div style="font-size:.92em;color:#55606e">${alertSplit(p)}</div>` : ''}</dd>` : ''}
+      ${p.camera === 'static' && p.op === 'met' ? '<dt>Cameras</dt><dd>Fixed cameras</dd>' : ''}
       ${p.source_url ? `<dt>Source</dt><dd><a href="${esc(p.source_url)}" target="_blank" rel="noopener">source document ↗</a></dd>` : ''}
     </dl>
     ${related.length ? '<dt style="font-weight:600;color:#55606e;margin-top:.8rem">Related news</dt>' +
       related.map(n => `<div class="news-item"><a href="${esc(n.url || n.url_canonical || '#')}" target="_blank" rel="noopener">${esc(n.title || 'article')}</a></div>`).join('') : ''}
+    ${aboutBlock(p)}
     <div class="slot">📷 Photograph of this location — coming</div>
     ${splatSlot(p)}
     <div class="slot">🗣 Community submissions — coming</div>`;
